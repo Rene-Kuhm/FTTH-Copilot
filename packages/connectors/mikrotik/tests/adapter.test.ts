@@ -1,6 +1,73 @@
 import { describe, it, expect } from 'vitest';
 import { MikrotikNmsAdapter, parseMikrotikUptimeSeconds } from '../src/adapter';
 
+/**
+ * Measures the same work with a small and a 10x larger input.
+ *
+ * The samples of both sizes are interleaved so they observe the same machine
+ * load, and the fastest sample of each size is returned. The minimum is the
+ * observation closest to the true cost of the work: a GC pause, a scheduler
+ * preemption or a busy runner can only inflate a sample, never shrink it.
+ *
+ * The ratio of those two fastest samples is the growth of the implementation.
+ * It has to be built that way: a per-iteration ratio is dominated by noise
+ * (the same work measured twice can differ by an order of magnitude), so one
+ * unlucky iteration can hide a real blow-up.
+ */
+function measureGrowth(
+  runs: number,
+  small: () => void,
+  large: () => void,
+): { smallMs: number; largeMs: number } {
+  let smallMs = Number.POSITIVE_INFINITY;
+  let largeMs = Number.POSITIVE_INFINITY;
+  for (let run = 0; run < runs; run += 1) {
+    const smallStart = performance.now();
+    small();
+    const smallElapsed = performance.now() - smallStart;
+    if (smallElapsed < smallMs) smallMs = smallElapsed;
+
+    const largeStart = performance.now();
+    large();
+    const largeElapsed = performance.now() - largeStart;
+    if (largeElapsed < largeMs) largeMs = largeElapsed;
+  }
+  return { smallMs, largeMs };
+}
+
+// --- Linear-time performance guard (regression guard for #423) --------------
+// The uptime parser must stay linear: a polynomial (quadratic) regex on a long
+// uptime string is a denial-of-service vector for a NMS connector.
+//
+// A wall-clock budget ("50k characters must be parsed in under 15 ms")
+// measures the runner, not the code. The same linear scan takes ~1-2 ms cold
+// on a developer machine and ~18 ms on a GitHub Actions runner, so the budget
+// is either flaky or, once loosened until it stops flaking, too loose to catch
+// anything.
+//
+// What matters is the shape of the cost curve, so the guard measures the same
+// work with a 10x larger input inside the same test run:
+//
+//   * a linear implementation costs ~10x more for 10x more input;
+//   * a polynomial one costs ~100x more, because the number of backtracking
+//     steps grows with the square of the input length.
+//
+// PERF_MAX_GROWTH sits between the two, so the assertion fires on polynomial
+// behaviour no matter how fast the machine is: it compares two samples of the
+// same run instead of comparing against a constant.
+//
+// The two samples the assertion compares are the fastest observed for each
+// input size, taken from interleaved runs: the fastest sample is the closest
+// to the true cost of that size, so their ratio is the growth of the
+// implementation. A per-iteration ratio is not usable here, because the same
+// work measured twice can differ by an order of magnitude and one unlucky
+// iteration could hide a real blow-up.
+const PERF_SAMPLES = 5;
+const PERF_SMALL_PADDING = 5_000; // 1/10 of the padding the behaviour assertion uses
+const PERF_MAX_GROWTH = 30; // 10x input: ~10x when linear, ~100x when quadratic
+const PERF_SLACK_MS = 5; // absorbs the fixed overhead of the small sample
+const PERF_CEILING_MS = 1_000; // coarse backstop on the absolute cost
+
 describe('parseMikrotikUptimeSeconds', () => {
   it('parses standard letter-based uptimes', () => {
     expect(parseMikrotikUptimeSeconds('1w2d3h4m5s')).toBe(1 * 7 * 86400 + 2 * 86400 + 3 * 3600 + 4 * 60 + 5);
@@ -17,14 +84,41 @@ describe('parseMikrotikUptimeSeconds', () => {
     const padding = ' '.repeat(50_000);
     const letterUptime = `1W${padding}2d3H999ms4M5s6s`;
     const colonUptime = `1w${padding}2d05:10:00`;
-    const start = performance.now();
     const letterSeconds = parseMikrotikUptimeSeconds(letterUptime);
     const colonSeconds = parseMikrotikUptimeSeconds(colonUptime);
-    const elapsed = performance.now() - start;
 
     expect(letterSeconds).toBe(9 * 86400 + 3 * 3600 + 4 * 60 + 5);
     expect(colonSeconds).toBe(9 * 86400 + 5 * 3600 + 10 * 60);
-    expect(elapsed).toBeLessThan(15);
+
+    const smallPadding = ' '.repeat(PERF_SMALL_PADDING);
+    const smallLetterUptime = `1W${smallPadding}2d3H999ms4M5s6s`;
+    const smallColonUptime = `1w${smallPadding}2d05:10:00`;
+    // The results are collected so the calls cannot be optimised away: the
+    // guard measures the work that actually happens.
+    const results: number[] = [];
+    const parseBoth = (letter: string, colon: string) => {
+      results.push(parseMikrotikUptimeSeconds(letter), parseMikrotikUptimeSeconds(colon));
+    };
+
+    parseBoth(smallLetterUptime, smallColonUptime); // warm-up: let the JIT settle before sampling
+    parseBoth(letterUptime, colonUptime);
+
+    const { smallMs, largeMs } = measureGrowth(
+      PERF_SAMPLES,
+      () => parseBoth(smallLetterUptime, smallColonUptime),
+      () => parseBoth(letterUptime, colonUptime),
+    );
+
+    expect(results.every((result) => result === letterSeconds || result === colonSeconds)).toBe(true);
+    // The fastest small sample and the fastest large sample describe the same
+    // implementation, so their ratio is its growth: ~10x for a linear parser
+    // and ~100x for a polynomial one. PERF_MAX_GROWTH separates the two.
+    expect(largeMs).toBeLessThan(smallMs * PERF_MAX_GROWTH + PERF_SLACK_MS);
+    // Coarse backstop on the absolute cost: the linear path needs ~18 ms on a
+    // CI runner, so 1 s leaves ~50x headroom. A polynomial implementation at
+    // this input size needs seconds to minutes and usually trips the test
+    // timeout before it reaches this bound.
+    expect(largeMs).toBeLessThan(PERF_CEILING_MS);
   });
 
   it('handles empty or undefined strings gracefully', () => {

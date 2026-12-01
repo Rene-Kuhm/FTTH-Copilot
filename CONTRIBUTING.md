@@ -192,6 +192,39 @@ pnpm test:conformance
 
 Record every failed, skipped, or environment-blocked check in the pull request. A check that was not run must not be reported as passing.
 
+### Performance assertions
+
+A unit test that asserts a wall-clock budget ("50,000 characters must parse in under 15 ms") is not a guard against a complexity regression: it measures the machine, not the code. The same linear scan costs a fraction of a millisecond on a laptop and roughly 18 ms on a GitHub Actions runner, so the budget is either flaky or, once loosened until it stops flaking, too loose to catch anything.
+
+Guard algorithmic complexity by comparing growth instead. Measure the same work with a 10x larger input inside the same test run and assert that the cost does not grow past a linear budget:
+
+```ts
+// Both sizes are sampled in the same run, interleaved, and the fastest
+// sample of each size is kept.
+const { smallMs, largeMs } = measureGrowth(
+  SAMPLES,
+  () => parse(smallInput),
+  () => parse(largeInput),
+);
+
+// 10x input costs ~10x when the implementation is linear and ~100x when it
+// is polynomial (quadratic), so a 30x budget separates the two without
+// depending on how fast the runner is.
+expect(largeMs).toBeLessThan(smallMs * 30 + 5);
+```
+
+The guards in `packages/security/tests/classify.test.ts`, `packages/security/tests/syslog.test.ts`, `packages/connectors/mikrotik/tests/adapter.test.ts` and `packages/agent-core/tests/investigation-facts.test.ts` follow this shape. They exist because the syslog classifier, the syslog field parser, the MikroTik uptime parser and the optical reading extractor must stay linear: a polynomial (quadratic) regex on a long line is a denial-of-service vector for the ingest pipeline.
+
+Rules that make such a guard deterministic and reviewable:
+
+- **Compare two samples of the same run.** A relative comparison cancels the machine's speed; a constant threshold cannot.
+- **Keep the fastest sample of each size.** The minimum is the sample closest to the true cost, so a GC pause or a busy runner cannot turn the comparison into a coin flip. A single cold sample measures regex compilation, not the algorithm. Warm up before sampling.
+- **Interleave the two sizes.** Sampling the small input first and the large one later lets a change in machine load between the two phases leak into the ratio.
+- **Compare the fastest samples, not per-iteration ratios.** The same work measured twice can differ by an order of magnitude, so a ratio taken per iteration is noise: one unlucky iteration can hide a real blow-up. The ratio of the two fastest samples is the growth of the implementation.
+- **Keep the budget between the linear and the polynomial expectation,** and document why the chosen number sits there.
+- **An absolute ceiling is a coarse backstop, not the criterion.** It bounds the worst case of a regression without becoming the thing that flakes; a polynomial implementation at these input sizes usually trips the test timeout before it reaches the ceiling.
+- **Prove the guard still bites.** Temporarily break the implementation into a nested-quantifier (polynomial) form, show the test fails, then restore the correct code. A guard that cannot fail is decoration.
+
 ## Reviews — Conventional Comments
 
 Review comments follow [Conventional Comments](https://conventionalcomments.org/). The prefix states what kind of feedback it is, so the author can triage without guessing.
