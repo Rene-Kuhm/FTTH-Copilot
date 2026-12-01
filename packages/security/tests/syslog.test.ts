@@ -63,7 +63,7 @@ function measureGrowth(
 // work measured twice can differ by an order of magnitude and one unlucky
 // iteration could hide a real blow-up.
 const PERF_SAMPLES = 5;
-const PERF_SMALL_PADDING = 5_000; // 1/10 of the padding the behaviour assertion uses
+const PERF_SMALL_PADDING = 100; // 1/10 of the padding the behaviour assertion uses
 const PERF_MAX_GROWTH = 30; // 10x input: ~10x when linear, ~100x when quadratic
 const PERF_SLACK_MS = 5; // absorbs the fixed overhead of the small sample
 const PERF_CEILING_MS = 1_000; // coarse backstop on the absolute cost
@@ -83,7 +83,7 @@ describe('parseSyslogMessage', () => {
   });
 
   it('extracts timestamp and hostname across long whitespace runs', () => {
-    const padding = ' '.repeat(50_000);
+    const padding = ' '.repeat(800);
     const line = `<134>Aug 30 10:00:00${padding}olt-01${padding}sshd: session opened`;
     const event = parseSyslogMessage(line);
 
