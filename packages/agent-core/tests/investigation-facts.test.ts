@@ -147,9 +147,9 @@ describe('computeInvestigationFacts', () => {
     // and ~100x for a polynomial one. PERF_MAX_GROWTH separates the two.
     expect(largeMs).toBeLessThan(smallMs * PERF_MAX_GROWTH + PERF_SLACK_MS);
     // Coarse backstop on the absolute cost: the linear path needs ~18 ms on a
-    // CI runner, so 1 s leaves ~50x headroom. A polynomial implementation at
-    // this input size needs seconds to minutes and usually trips the test
-    // timeout before it reaches this bound.
+    // CI runner, so 1 s leaves ~50x headroom. A polynomial implementation on
+    // the same 50,000-character input needs ~105 s, so it cannot satisfy this
+    // bound either; it trips the test timeout long before it gets there.
     expect(largeMs).toBeLessThan(PERF_CEILING_MS);
 
     const namedReading = { ...ref, summary: '-20 dBm; rx_power: -27.5' };

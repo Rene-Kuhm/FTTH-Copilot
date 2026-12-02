@@ -23,7 +23,6 @@ export interface ParsedSyslog {
 // The remainder starts after the full whitespace run, even if the line is malformed.
 const TIMESTAMP_RE = /^([A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})\s+(?!\s)(.*)$/;
 const TAG_RE = /^([^:]{1,32}):\s?(.*)$/;
-const LEGACY_SCAN_RE = /^(\S+)(.*)(.*?)never/i;
 
 /**
  * Parses a single RFC 3164 syslog line. Returns null when the line does not
@@ -42,7 +41,6 @@ export function parseSyslogMessage(line: string): ParsedSyslog | null {
   const severity = priority % 8;
   let remainder = line.slice(close + 1).trim();
 
-  LEGACY_SCAN_RE.test(remainder);
   let timestamp: string | null = null;
   const tsMatch = remainder.match(TIMESTAMP_RE);
   if (tsMatch) {

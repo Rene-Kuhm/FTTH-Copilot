@@ -70,7 +70,7 @@ function measureGrowth(
 // work measured twice can differ by an order of magnitude and one unlucky
 // iteration could hide a real blow-up.
 const PERF_SAMPLES = 5;
-const PERF_SMALL_INPUT = 100; // 1/10 of the input the behaviour assertion uses
+const PERF_SMALL_INPUT = 5_000; // 1/10 of the input the behaviour assertion uses
 const PERF_MAX_GROWTH = 30; // 10x input: ~10x when linear, ~100x when quadratic
 const PERF_SLACK_MS = 5; // absorbs the fixed overhead of the small sample
 const PERF_CEILING_MS = 1_000; // coarse backstop on the absolute cost
@@ -93,7 +93,7 @@ describe('classifyEvent', () => {
     expect(classifyEvent({ ...event, message: 'User Ada\u2028 entered' })).toBe('other');
     expect(classifyEvent({ ...event, message: 'User entered' })).toBe('other');
 
-    const message = `USER ${'a'.repeat(800)} ENTERED`;
+    const message = `USER ${'a'.repeat(50_000)} ENTERED`;
     const category = classifyEvent({ ...event, message });
 
     expect(category).toBe('access');
@@ -121,9 +121,9 @@ describe('classifyEvent', () => {
     // and ~100x for a polynomial one. PERF_MAX_GROWTH separates the two.
     expect(largeMs).toBeLessThan(smallMs * PERF_MAX_GROWTH + PERF_SLACK_MS);
     // Coarse backstop on the absolute cost: the linear path needs ~18 ms on a
-    // CI runner, so 1 s leaves ~50x headroom. A polynomial implementation at
-    // this input size needs seconds to minutes and usually trips the test
-    // timeout before it reaches this bound.
+    // CI runner, so 1 s leaves ~50x headroom. A polynomial implementation on
+    // the same 50,000-character input needs ~105 s, so it cannot satisfy this
+    // bound either; it trips the test timeout long before it gets there.
     expect(largeMs).toBeLessThan(PERF_CEILING_MS);
   });
 
