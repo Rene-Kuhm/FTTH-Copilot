@@ -16,6 +16,12 @@
   <a href="https://github.com/Rene-Kuhm/FTTH-Copilot/commits/main"><img src="https://img.shields.io/github/last-commit/Rene-Kuhm/FTTH-Copilot?style=for-the-badge&labelColor=0B2239&color=85BBF0" alt="Último commit"></a>
 </p>
 
+<div align="center">
+
+[![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/rene-kuhm/ftth-copilot?utm_source=readme&utm_medium=badge)
+
+</div>
+
 <p align="center">
   <img src="https://img.shields.io/badge/Node-22%2B-5FA04E?style=for-the-badge&labelColor=0B2239" alt="Node.js 22 o superior">
   <img src="https://img.shields.io/badge/pnpm-11-F9D3C4?style=for-the-badge&labelColor=0B2239" alt="pnpm 11">
