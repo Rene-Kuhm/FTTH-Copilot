@@ -1,0 +1,4 @@
+title = "FTTH-Copilot gitleaks config"
+
+[extend]
+useDefault = true
